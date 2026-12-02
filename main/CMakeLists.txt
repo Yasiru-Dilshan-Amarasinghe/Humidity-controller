@@ -22,4 +22,7 @@ idf_component_register(
         esp_http_server
         nvs_flash
         cjson
+
+    EMBED_TXTFILES
+        "web_ui.html"
 )
