@@ -12,12 +12,14 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "nvs_flash.h"
+#include "remote_api.h"
+#include "lwip/sockets.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#define WEB_CONFIG_BODY_MAX 256
+#define WEB_CONFIG_BODY_MAX 768
 
 static const char *TAG = "web_ui";
 static QueueHandle_t s_command_queue;
@@ -27,11 +29,61 @@ static web_ui_state_t s_state;
 extern const char web_ui_html_start[] asm("_binary_web_ui_html_start");
 extern const char web_ui_html_end[] asm("_binary_web_ui_html_end");
 
+static bool request_arrived_on_access_point(httpd_req_t *request)
+{
+    int socket_fd = httpd_req_to_sockfd(request);
+    struct sockaddr_storage local_address;
+    socklen_t address_length = sizeof(local_address);
+    if (socket_fd < 0 ||
+        getsockname(socket_fd, (struct sockaddr *)&local_address,
+                    &address_length) != 0 ||
+        local_address.ss_family != AF_INET) {
+        return false;
+    }
+
+    esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    esp_netif_ip_info_t ap_ip;
+    if (ap_netif == NULL ||
+        esp_netif_get_ip_info(ap_netif, &ap_ip) != ESP_OK) {
+        return false;
+    }
+    const struct sockaddr_in *address =
+        (const struct sockaddr_in *)&local_address;
+    return address->sin_addr.s_addr == ap_ip.ip.addr;
+}
+
+static esp_err_t reject_non_ap_request(httpd_req_t *request)
+{
+    return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                               "Controller API is available only on its Wi-Fi access point");
+}
+
 static esp_err_t root_handler(httpd_req_t *request)
 {
+    if (!request_arrived_on_access_point(request)) {
+        return reject_non_ap_request(request);
+    }
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     return httpd_resp_send(request, web_ui_html_start,
                            web_ui_html_end - web_ui_html_start);
+}
+
+static bool request_has_json_content_type(httpd_req_t *request)
+{
+    size_t length = httpd_req_get_hdr_value_len(request, "Content-Type");
+    if (length < sizeof("application/json") - 1 || length >= 64) {
+        return false;
+    }
+
+    char content_type[64];
+    if (httpd_req_get_hdr_value_str(request, "Content-Type", content_type,
+                                    sizeof(content_type)) != ESP_OK) {
+        return false;
+    }
+    return strncmp(content_type, "application/json",
+                   sizeof("application/json") - 1) == 0 &&
+           (content_type[sizeof("application/json") - 1] == '\0' ||
+            content_type[sizeof("application/json") - 1] == ';');
 }
 
 static float json_float(float value)
@@ -47,6 +99,9 @@ static esp_err_t service_unavailable(httpd_req_t *request, const char *message)
 
 static esp_err_t state_handler(httpd_req_t *request)
 {
+    if (!request_arrived_on_access_point(request)) {
+        return reject_non_ap_request(request);
+    }
     web_ui_state_t state;
     if (xSemaphoreTake(s_state_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
         return service_unavailable(request, "State temporarily unavailable");
@@ -85,6 +140,13 @@ static esp_err_t state_handler(httpd_req_t *request)
 
 static esp_err_t config_handler(httpd_req_t *request)
 {
+    if (!request_arrived_on_access_point(request)) {
+        return reject_non_ap_request(request);
+    }
+    if (!request_has_json_content_type(request)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Content-Type must be application/json");
+    }
     if (request->content_len <= 0 ||
         request->content_len > WEB_CONFIG_BODY_MAX) {
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
@@ -135,9 +197,73 @@ static esp_err_t config_handler(httpd_req_t *request)
     };
     cJSON_Delete(root);
 
-    if (xQueueSend(s_command_queue, &command, 0) != pdTRUE) {
+    if (!web_ui_submit_command(&command)) {
         return service_unavailable(request, "Controller is busy; please retry");
     }
+    remote_api_publish_local_config(&command);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, "{\"ok\":true}");
+}
+
+static esp_err_t remote_config_handler(httpd_req_t *request)
+{
+    if (!request_arrived_on_access_point(request)) {
+        return reject_non_ap_request(request);
+    }
+    if (!request_has_json_content_type(request)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Content-Type must be application/json");
+    }
+    if (request->content_len <= 0 ||
+        request->content_len > WEB_CONFIG_BODY_MAX) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Invalid configuration body size");
+    }
+
+    char body[WEB_CONFIG_BODY_MAX + 1];
+    int received = 0;
+    while (received < request->content_len) {
+        int result = httpd_req_recv(request, body + received,
+                                    request->content_len - received);
+        if (result <= 0) {
+            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                       "Could not read remote configuration");
+        }
+        received += result;
+    }
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    cJSON *ssid = root != NULL
+        ? cJSON_GetObjectItemCaseSensitive(root, "ssid") : NULL;
+    cJSON *password = root != NULL
+        ? cJSON_GetObjectItemCaseSensitive(root, "password") : NULL;
+    cJSON *api_url = root != NULL
+        ? cJSON_GetObjectItemCaseSensitive(root, "apiBase") : NULL;
+    cJSON *device_token = root != NULL
+        ? cJSON_GetObjectItemCaseSensitive(root, "deviceToken") : NULL;
+    bool valid = cJSON_IsString(ssid) && cJSON_IsString(password) &&
+                 cJSON_IsString(api_url) && cJSON_IsString(device_token);
+    if (!valid) {
+        cJSON_Delete(root);
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Invalid remote connection settings");
+    }
+
+    esp_err_t err = remote_api_save_config(
+        ssid->valuestring, password->valuestring,
+        api_url->valuestring, device_token->valuestring);
+    cJSON_Delete(root);
+    if (err == ESP_ERR_INVALID_ARG) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Invalid remote connection settings");
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Could not save remote connection settings: %s",
+                 esp_err_to_name(err));
+        return service_unavailable(request, "Could not save or apply settings");
+    }
+
     httpd_resp_set_type(request, "application/json");
     return httpd_resp_sendstr(request, "{\"ok\":true}");
 }
@@ -163,6 +289,9 @@ esp_err_t web_ui_init(void)
     if (esp_netif_create_default_wifi_ap() == NULL) {
         return ESP_FAIL;
     }
+    if (esp_netif_create_default_wifi_sta() == NULL) {
+        return ESP_FAIL;
+    }
 
     s_state_mutex = xSemaphoreCreateMutex();
     s_command_queue = xQueueCreate(4, sizeof(web_ui_command_t));
@@ -172,6 +301,12 @@ esp_err_t web_ui_init(void)
 
     wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
     ESP_RETURN_ON_ERROR(esp_wifi_init(&wifi_config), TAG, "Failed to initialize Wi-Fi");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG,
+                        "Could not disable Wi-Fi driver credential persistence");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_APSTA), TAG,
+                        "Failed to set access point/station mode");
+    ESP_RETURN_ON_ERROR(remote_api_init(), TAG,
+                        "Failed to initialize remote controller connection");
 
     uint8_t random_bytes[6];
     esp_fill_random(random_bytes, sizeof(random_bytes));
@@ -189,7 +324,6 @@ esp_err_t web_ui_init(void)
     ap_config.ap.max_connection = 4;
     ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
 
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "Failed to set AP mode");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap_config), TAG,
                         "Failed to configure access point");
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "Failed to start Wi-Fi");
@@ -216,14 +350,21 @@ esp_err_t web_ui_init(void)
         .method = HTTP_POST,
         .handler = config_handler,
     };
+    const httpd_uri_t remote_config_uri = {
+        .uri = "/api/remote-config",
+        .method = HTTP_POST,
+        .handler = remote_config_handler,
+    };
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &root_uri), TAG,
                         "Failed to register dashboard");
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &state_uri), TAG,
                         "Failed to register state endpoint");
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &config_uri), TAG,
                         "Failed to register configuration endpoint");
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &remote_config_uri), TAG,
+                        "Failed to register remote configuration endpoint");
 
-    ESP_LOGI(TAG, "Wi-Fi AP '%s' started; password: %s; open http://192.168.4.1",
+    ESP_LOGI(TAG, "Wi-Fi AP '%s' started; password: %s; local dashboard http://192.168.4.1",
              "Humidifier-Controller", password);
     return ESP_OK;
 }
@@ -243,4 +384,23 @@ bool web_ui_receive_command(web_ui_command_t *command)
 {
     return command != NULL && s_command_queue != NULL &&
            xQueueReceive(s_command_queue, command, 0) == pdTRUE;
+}
+
+bool web_ui_get_state(web_ui_state_t *state)
+{
+    if (state == NULL || s_state_mutex == NULL) {
+        return false;
+    }
+    if (xSemaphoreTake(s_state_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return false;
+    }
+    *state = s_state;
+    xSemaphoreGive(s_state_mutex);
+    return true;
+}
+
+bool web_ui_submit_command(const web_ui_command_t *command)
+{
+    return command != NULL && s_command_queue != NULL &&
+           xQueueSend(s_command_queue, command, 0) == pdTRUE;
 }

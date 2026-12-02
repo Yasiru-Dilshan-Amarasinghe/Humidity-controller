@@ -6,6 +6,7 @@
   <title>Humidifier Controller</title>
   <style>
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { margin: 0; background: #eef3f8; color: #182433; font: 16px system-ui, sans-serif; }
     .wrap { max-width: 760px; margin: 32px auto; padding: 0 16px; }
     .card { background: white; border-radius: 16px; padding: 22px; margin: 16px 0; box-shadow: 0 5px 20px #14253a12; }
@@ -21,6 +22,9 @@
     .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .form label, .api-label { display: grid; gap: 6px; color: #667587; }
     .form input, .api-label input { width: 100%; padding: 12px; border: 1px solid #cbd5df; border-radius: 9px; font: inherit; color: #182433; }
+    .connection-form { display: grid; gap: 12px; }
+    .connection-form label { display: grid; gap: 6px; color: #667587; }
+    .connection-form input { width: 100%; padding: 12px; border: 1px solid #cbd5df; border-radius: 9px; font: inherit; color: #182433; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     #status { font-size: 14px; color: #667587; }
     .error { color: #a12727 !important; }
@@ -64,14 +68,43 @@
       <label class="api-label">Controller API base URL
         <input id="apiBase" type="url" placeholder="Leave blank when served by the controller">
       </label>
-      <p>GitHub Pages hosts this dashboard only. Enter the base URL of a separately hosted HTTPS controller API to use it from GitHub Pages.</p>
+      <label class="api-label" id="googleClientIdLabel" hidden>Google OAuth web client ID
+        <input id="googleClientId" type="text" autocomplete="off" placeholder="...apps.googleusercontent.com">
+      </label>
+      <div id="googleSignIn"></div>
+      <button id="signOutButton" onclick="signOut()" hidden>Sign out</button>
+      <p id="connectionHelp">For local control, connect to the Humidifier-Controller Wi-Fi network and open <strong>http://192.168.4.1</strong>; leave the API URL blank. For GitHub Pages, use the HTTPS API URL and Google sign-in configured for your account.</p>
       <button onclick="connectController()">Connect</button>
+      <p id="connectionStatus" role="status"></p>
+      <div id="remoteSetup" hidden>
+        <h3>Secure remote access setup</h3>
+        <p>Set this up only from the ESP32's password-protected Wi-Fi page. Secrets are sent to the controller and are not saved by this browser.</p>
+        <div class="connection-form">
+          <label>Home Wi-Fi network name<input id="wifiSsid" type="text" maxlength="32" autocomplete="off"></label>
+          <label>Home Wi-Fi password<input id="wifiPassword" type="password" maxlength="63" autocomplete="new-password"></label>
+          <label>Cloud HTTPS API base URL<input id="deviceApiBase" type="url" placeholder="https://your-worker.workers.dev"></label>
+          <label>Device API token<input id="deviceToken" type="password" maxlength="64" autocomplete="new-password"></label>
+        </div>
+        <button class="primary" onclick="saveRemoteConnection()">Save remote connection</button>
+      </div>
     </section>
   </main>
   <script>
     let current = null;
     let selected = 0;
     let apiBase = "";
+    let googleClientId = "";
+    let idToken = "";
+    let refreshTimer = null;
+    let googleScriptPromise = null;
+    let initializedGoogleClientId = "";
+
+    const apiBaseInput = document.getElementById("apiBase");
+    const googleClientIdInput = document.getElementById("googleClientId");
+    const isLocalControllerPage = location.hostname === "192.168.4.1";
+    document.getElementById("remoteSetup").hidden = !isLocalControllerPage;
+    apiBaseInput.value = localStorage.getItem("humidityApiBase") || "";
+    googleClientIdInput.value = localStorage.getItem("humidityGoogleClientId") || "";
 
     function apiUrl(path) {
       return apiBase.replace(/\/+$/, "") + path;
@@ -82,12 +115,91 @@
     }
 
     async function sendConfig(n, hum, temp) {
+      if (apiBase && !idToken) throw Error("Sign in with Google before changing settings.");
       const response = await fetch(apiUrl("/api/config"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ activeSensor: n, humThreshold: hum, tempThreshold: temp })
       });
-      if (!response.ok) throw Error("Request failed (" + response.status + ")");
+      if (!response.ok) throw Error(await responseMessage(response));
+    }
+
+    function requestHeaders(headers) {
+      if (apiBase && idToken) headers.Authorization = "Bearer " + idToken;
+      return headers;
+    }
+
+    async function responseMessage(response) {
+      let detail = "";
+      try {
+        const body = await response.json();
+        detail = body.error || "";
+      } catch {
+        detail = "";
+      }
+      if (response.status === 401 && apiBase) {
+        idToken = "";
+        document.getElementById("signOutButton").hidden = true;
+        return "Sign-in expired or not authorized. Sign in again with the allowed Google account.";
+      }
+      return detail || "Request failed (" + response.status + ")";
+    }
+
+    function loadGoogleIdentity() {
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        return Promise.resolve();
+      }
+      if (!googleScriptPromise) {
+        googleScriptPromise = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://accounts.google.com/gsi/client";
+          script.async = true;
+          script.defer = true;
+          script.onload = resolve;
+          script.onerror = () => reject(Error("Could not load Google sign-in."));
+          document.head.appendChild(script);
+        });
+      }
+      return googleScriptPromise;
+    }
+
+    async function setupGoogleSignIn() {
+      googleClientId = googleClientIdInput.value.trim();
+      if (!googleClientId) throw Error("Enter the Google OAuth web client ID.");
+      await loadGoogleIdentity();
+      if (initializedGoogleClientId !== googleClientId) {
+        window.google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: (result) => {
+            idToken = result.credential;
+            document.getElementById("signOutButton").hidden = false;
+            document.getElementById("connectionStatus").textContent = "Signed in. Loading controller readings...";
+            refresh();
+          }
+        });
+        initializedGoogleClientId = googleClientId;
+      }
+      window.google.accounts.id.renderButton(document.getElementById("googleSignIn"), {
+        theme: "outline",
+        size: "large",
+        text: "signin_with"
+      });
+    }
+
+    function scheduleRefresh() {
+      if (refreshTimer !== null) clearInterval(refreshTimer);
+      refreshTimer = setInterval(refresh, apiBase ? 5000 : 1000);
+    }
+
+    function signOut() {
+      idToken = "";
+      document.getElementById("signOutButton").hidden = true;
+      document.getElementById("connectionStatus").textContent = "Signed out.";
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+      current = null;
+      document.getElementById("status").textContent = "Sign in to view controller readings";
     }
 
     async function selectSensor(n) {
@@ -96,7 +208,6 @@
       const state = n === 0 ? current.weather : current.dht22;
       document.getElementById("hum").value = state.humThreshold;
       document.getElementById("temp").value = state.tempThreshold;
-      current.activeSensor = n;
       render();
       try {
         await sendConfig(n, state.humThreshold, state.tempThreshold);
@@ -117,7 +228,11 @@
       const active = current.activeSensor === selected;
       const status = document.getElementById("status");
       status.classList.toggle("error", state.error);
-      status.textContent = state.error
+      const stale = apiBase && current.lastSeen &&
+        Date.now() - current.lastSeen > 20000;
+      status.textContent = stale
+        ? "Controller offline - showing last readings"
+        : state.error
         ? "Sensor error - humidifier OFF"
         : (active ? "Active - humidifier " + (Number(state.humidity) < Number(state.humThreshold) ? "ON" : "OFF") : "Monitoring only");
       if (document.activeElement !== document.getElementById("hum")) {
@@ -129,20 +244,29 @@
     }
 
     async function refresh() {
+      if (apiBase && !idToken) {
+        document.getElementById("status").textContent = "Sign in to view controller readings";
+        return;
+      }
       try {
-        const response = await fetch(apiUrl("/api/state"), { cache: "no-store" });
-        if (!response.ok) throw Error("Status " + response.status);
-        current = await response.json();
+        const response = await fetch(apiUrl("/api/state"), {
+          cache: "no-store",
+          headers: requestHeaders({})
+        });
+        if (!response.ok) throw Error(await responseMessage(response));
+        const next = await response.json();
+        if (!current) selected = next.activeSensor === 1 ? 1 : 0;
+        current = next;
         render();
       } catch (error) {
         const status = document.getElementById("status");
-        status.textContent = "Connection lost - check the API URL";
+        status.textContent = error.message || "Connection lost - check the API URL";
         status.classList.add("error");
       }
     }
 
     async function connectController() {
-      const raw = document.getElementById("apiBase").value.trim().replace(/\/+$/, "");
+      const raw = apiBaseInput.value.trim().replace(/\/+$/, "");
       if (raw) {
         let url;
         try {
@@ -151,25 +275,88 @@
           alert("Enter a full controller API URL, including https://.");
           return;
         }
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-          alert("The API URL must use HTTP or HTTPS and must not contain credentials, a query, or a fragment.");
+        if (url.protocol !== "https:" || url.username || url.password ||
+            url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+          alert("Enter an HTTPS API origin without credentials, a path, query, or fragment.");
           return;
         }
-        if (location.protocol === "https:" && url.protocol !== "https:") {
-          alert("A GitHub Pages site requires an HTTPS controller API URL.");
-          return;
-        }
-        apiBase = url.origin + url.pathname.replace(/\/+$/, "");
+        apiBase = url.origin;
       } else {
         apiBase = "";
       }
+      googleClientId = googleClientIdInput.value.trim();
+      localStorage.setItem("humidityApiBase", apiBase);
+      localStorage.setItem("humidityGoogleClientId", googleClientId);
+      document.getElementById("googleClientIdLabel").hidden = !apiBase;
+      document.getElementById("googleSignIn").replaceChildren();
+      document.getElementById("signOutButton").hidden = true;
+      document.getElementById("connectionStatus").textContent = "";
+      idToken = "";
       current = null;
       document.getElementById("status").classList.remove("error");
-      document.getElementById("status").textContent = "Connecting...";
+      document.getElementById("status").textContent = apiBase
+        ? "Sign in to connect..."
+        : "Connecting...";
+      scheduleRefresh();
+      if (apiBase) {
+        try {
+          await setupGoogleSignIn();
+          document.getElementById("connectionStatus").textContent = "Sign in with the Google account authorized for this controller.";
+        } catch (error) {
+          document.getElementById("connectionStatus").textContent = error.message;
+        }
+        return;
+      }
       await refresh();
     }
 
+    async function saveRemoteConnection() {
+      const settings = {
+        ssid: document.getElementById("wifiSsid").value,
+        password: document.getElementById("wifiPassword").value,
+        apiBase: document.getElementById("deviceApiBase").value.trim(),
+        deviceToken: document.getElementById("deviceToken").value.trim()
+      };
+      let apiUrl;
+      try {
+        apiUrl = new URL(settings.apiBase);
+      } catch {
+        alert("Enter a full HTTPS Cloudflare Worker URL.");
+        return;
+      }
+      if (!settings.ssid || settings.ssid.length > 32 ||
+          settings.password.length < 8 || settings.password.length > 63 ||
+          apiUrl.protocol !== "https:" || apiUrl.username || apiUrl.password ||
+          apiUrl.search || apiUrl.hash ||
+          (apiUrl.pathname !== "/" && apiUrl.pathname !== "") ||
+          !/^[a-f0-9]{64}$/i.test(settings.deviceToken)) {
+        alert("Enter the router Wi-Fi name/password, HTTPS API base URL, and 64-character device token.");
+        return;
+      }
+      settings.apiBase = apiUrl.origin;
+      try {
+        const response = await fetch("/api/remote-config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(settings)
+        });
+        if (!response.ok) throw Error(await responseMessage(response));
+        document.getElementById("wifiPassword").value = "";
+        document.getElementById("deviceToken").value = "";
+        document.getElementById("connectionStatus").classList.remove("error");
+        document.getElementById("connectionStatus").textContent =
+          "Remote settings saved. The controller is connecting to router Wi-Fi.";
+      } catch (error) {
+        document.getElementById("connectionStatus").textContent = error.message;
+        document.getElementById("connectionStatus").classList.add("error");
+      }
+    }
+
     async function saveSettings() {
+      if (!current) {
+        alert("Wait for controller readings before saving setpoints.");
+        return;
+      }
       const hum = Number(document.getElementById("hum").value);
       const temp = Number(document.getElementById("temp").value);
       if (!Number.isFinite(hum) || hum < 0 || hum > 100 || !Number.isFinite(temp) || temp < 0 || temp > 50) {
@@ -183,15 +370,23 @@
         target.tempThreshold = temp;
         current.activeSensor = selected;
         render();
-        alert("Setpoints saved.");
+        alert(apiBase
+          ? "Setpoints saved securely. They will be applied when the controller reconnects."
+          : "Setpoints saved.");
       } catch (error) {
         await refresh();
         alert("Could not save setpoints: " + error.message);
       }
     }
 
-    setInterval(refresh, 1000);
-    refresh();
+    document.getElementById("googleClientIdLabel").hidden = !apiBaseInput.value.trim();
+    apiBase = apiBaseInput.value.trim().replace(/\/+$/, "");
+    scheduleRefresh();
+    if (apiBase) {
+      connectController();
+    } else {
+      refresh();
+    }
   </script>
 </body>
 </html>
