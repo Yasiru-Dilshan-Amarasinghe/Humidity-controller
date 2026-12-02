@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "main.c"
+        "remote_api.c"
         "relay_control.c"
         "dht22_sensor.c"
         "rs485_sensor.c"
@@ -19,7 +20,10 @@ idf_component_register(
         esp_wifi
         esp_event
         esp_netif
+        lwip
         esp_http_server
+        esp_http_client
+        mbedtls
         nvs_flash
         cjson
 

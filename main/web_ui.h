@@ -26,3 +26,5 @@ typedef struct {
 esp_err_t web_ui_init(void);
 void web_ui_publish_state(const web_ui_state_t *state);
 bool web_ui_receive_command(web_ui_command_t *command);
+bool web_ui_get_state(web_ui_state_t *state);
+bool web_ui_submit_command(const web_ui_command_t *command);

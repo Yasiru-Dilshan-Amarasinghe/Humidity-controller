@@ -25,6 +25,7 @@
 #include "rotary_encoder.h"
 #include "relay_control.h"
 #include "web_ui.h"
+#include "remote_api.h"
 
 #include <math.h>
 
@@ -310,6 +311,7 @@ void app_main(void)
     ESP_ERROR_CHECK(web_ui_init());
 
     xTaskCreate(control_task, "control_task", 4096, NULL, 5, NULL);
+    ESP_ERROR_CHECK(remote_api_start());
 
     ESP_LOGI(TAG, "Humidifier controller started. WM thresholds: hum=%.1f%% temp=%.1fC | "
                   "DHT22 thresholds: hum=%.1f%% temp=%.1fC",
