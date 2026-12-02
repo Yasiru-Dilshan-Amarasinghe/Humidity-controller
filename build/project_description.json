@@ -1,7 +1,7 @@
 {
     "version":            "1.3",
     "project_name":       "humidifier_controller",
-    "project_version":    "1",
+    "project_version":    "589ac1f-dirty",
     "project_path":       "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3",
     "idf_path":           "C:/esp/v6.1.1/esp-idf",
     "build_dir":          "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build",
@@ -1881,11 +1881,11 @@
             "type": "LIBRARY",
             "lib": "__idf_main",
             "reqs": [],
-            "priv_reqs": [ "esp_driver_gpio", "esp_driver_uart", "esp_driver_i2c", "esp_timer", "esp_wifi", "esp_event", "esp_netif", "esp_http_server", "nvs_flash", "espressif__cjson" ],
+            "priv_reqs": [ "esp_driver_gpio", "esp_driver_uart", "esp_driver_i2c", "esp_timer", "esp_wifi", "esp_event", "esp_netif", "lwip", "esp_http_server", "esp_http_client", "mbedtls", "nvs_flash", "espressif__cjson" ],
             "managed_reqs": [],
             "managed_priv_reqs": [ "espressif__cjson" ],
             "file": "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build/esp-idf/main/libmain.a",
-            "sources": [ "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/main.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/relay_control.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/dht22_sensor.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/rs485_sensor.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/rotary_encoder.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/oled_display.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/web_ui.c" ],
+            "sources": [ "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/main.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/remote_api.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/relay_control.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/dht22_sensor.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/rs485_sensor.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/rotary_encoder.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/oled_display.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/main/web_ui.c", "C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build/web_ui.html.S" ],
             "include_dirs": [ "." ]
         },
         "mbedtls": {
@@ -4096,7 +4096,7 @@
             "source": "project_components",
             "lib": "__idf_main",
             "reqs": [],
-            "priv_reqs": [ "esp_driver_gpio", "esp_driver_uart", "esp_driver_i2c", "esp_timer", "esp_wifi", "esp_event", "esp_netif", "esp_http_server", "nvs_flash", "espressif__cjson" ],
+            "priv_reqs": [ "esp_driver_gpio", "esp_driver_uart", "esp_driver_i2c", "esp_timer", "esp_wifi", "esp_event", "esp_netif", "lwip", "esp_http_server", "esp_http_client", "mbedtls", "nvs_flash", "espressif__cjson" ],
             "managed_reqs": [],
             "managed_priv_reqs": [ "espressif__cjson" ],
             "include_dirs": [ "." ]
