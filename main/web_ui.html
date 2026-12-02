@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Humidifier Controller</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef3f8; color: #182433; font: 16px system-ui, sans-serif; }
+    .wrap { max-width: 760px; margin: 32px auto; padding: 0 16px; }
+    .card { background: white; border-radius: 16px; padding: 22px; margin: 16px 0; box-shadow: 0 5px 20px #14253a12; }
+    h1 { font-size: 25px; margin: 0; }
+    p { color: #667587; }
+    .tabs { display: flex; gap: 10px; }
+    .tabs button, button { border: 0; border-radius: 10px; padding: 12px 16px; background: #e6edf5; color: #182433; font: inherit; cursor: pointer; }
+    .tabs button.active, button.primary { background: #1769aa; color: #fff; }
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .metric { background: #f4f7fa; border-radius: 12px; padding: 16px; }
+    .label { color: #667587; font-size: 14px; }
+    .value { font-size: 27px; font-weight: 650; margin-top: 5px; }
+    .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .form label, .api-label { display: grid; gap: 6px; color: #667587; }
+    .form input, .api-label input { width: 100%; padding: 12px; border: 1px solid #cbd5df; border-radius: 9px; font: inherit; color: #182433; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #status { font-size: 14px; color: #667587; }
+    .error { color: #a12727 !important; }
+    @media (max-width: 520px) {
+      .wrap { margin: 16px auto; }
+      .form { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <h1>Humidifier Controller</h1>
+      <p>Live sensors and setpoint controls</p>
+      <div class="tabs">
+        <button id="weatherTab" onclick="selectSensor(0)">Weather Monitor</button>
+        <button id="dhtTab" onclick="selectSensor(1)">DHT22</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="row">
+        <h2 id="sensorName">Weather Monitor</h2>
+        <span id="status">Connecting...</span>
+      </div>
+      <div class="metrics">
+        <div class="metric"><div class="label">Humidity</div><div class="value" id="humidity">--</div></div>
+        <div class="metric"><div class="label">Temperature</div><div class="value" id="temperature">--</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Control setpoints</h2>
+      <div class="form">
+        <label>Humidity (%RH)<input id="hum" type="number" min="0" max="100" step="0.5"></label>
+        <label>Temperature (&deg;C)<input id="temp" type="number" min="0" max="50" step="0.5"></label>
+      </div>
+      <p>Humidifier turns on below its humidity setpoint. Bulb relays use the temperature setpoint.</p>
+      <button class="primary" onclick="saveSettings()">Save setpoints</button>
+    </section>
+    <section class="card">
+      <h2>Controller connection</h2>
+      <label class="api-label">Controller API base URL
+        <input id="apiBase" type="url" placeholder="Leave blank when served by the controller">
+      </label>
+      <p>GitHub Pages hosts this dashboard only. Enter the base URL of a separately hosted HTTPS controller API to use it from GitHub Pages.</p>
+      <button onclick="connectController()">Connect</button>
+    </section>
+  </main>
+  <script>
+    let current = null;
+    let selected = 0;
+    let apiBase = "";
+
+    function apiUrl(path) {
+      return apiBase.replace(/\/+$/, "") + path;
+    }
+
+    function sensor() {
+      return selected === 0 ? current.weather : current.dht22;
+    }
+
+    async function sendConfig(n, hum, temp) {
+      const response = await fetch(apiUrl("/api/config"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activeSensor: n, humThreshold: hum, tempThreshold: temp })
+      });
+      if (!response.ok) throw Error("Request failed (" + response.status + ")");
+    }
+
+    async function selectSensor(n) {
+      selected = n;
+      if (!current) return;
+      const state = n === 0 ? current.weather : current.dht22;
+      document.getElementById("hum").value = state.humThreshold;
+      document.getElementById("temp").value = state.tempThreshold;
+      current.activeSensor = n;
+      render();
+      try {
+        await sendConfig(n, state.humThreshold, state.tempThreshold);
+      } catch (error) {
+        await refresh();
+        alert("Could not select sensor: " + error.message);
+      }
+    }
+
+    function render() {
+      if (!current) return;
+      const state = sensor();
+      document.getElementById("weatherTab").classList.toggle("active", selected === 0);
+      document.getElementById("dhtTab").classList.toggle("active", selected === 1);
+      document.getElementById("sensorName").textContent = selected === 0 ? "Weather Monitor" : "DHT22";
+      document.getElementById("humidity").textContent = state.error ? "Sensor error" : Number(state.humidity).toFixed(1) + " %";
+      document.getElementById("temperature").textContent = state.error ? "Sensor error" : Number(state.temperature).toFixed(1) + " \u00b0C";
+      const active = current.activeSensor === selected;
+      const status = document.getElementById("status");
+      status.classList.toggle("error", state.error);
+      status.textContent = state.error
+        ? "Sensor error - humidifier OFF"
+        : (active ? "Active - humidifier " + (Number(state.humidity) < Number(state.humThreshold) ? "ON" : "OFF") : "Monitoring only");
+      if (document.activeElement !== document.getElementById("hum")) {
+        document.getElementById("hum").value = state.humThreshold;
+      }
+      if (document.activeElement !== document.getElementById("temp")) {
+        document.getElementById("temp").value = state.tempThreshold;
+      }
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch(apiUrl("/api/state"), { cache: "no-store" });
+        if (!response.ok) throw Error("Status " + response.status);
+        current = await response.json();
+        render();
+      } catch (error) {
+        const status = document.getElementById("status");
+        status.textContent = "Connection lost - check the API URL";
+        status.classList.add("error");
+      }
+    }
+
+    async function connectController() {
+      const raw = document.getElementById("apiBase").value.trim().replace(/\/+$/, "");
+      if (raw) {
+        let url;
+        try {
+          url = new URL(raw);
+        } catch {
+          alert("Enter a full controller API URL, including https://.");
+          return;
+        }
+        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+          alert("The API URL must use HTTP or HTTPS and must not contain credentials, a query, or a fragment.");
+          return;
+        }
+        if (location.protocol === "https:" && url.protocol !== "https:") {
+          alert("A GitHub Pages site requires an HTTPS controller API URL.");
+          return;
+        }
+        apiBase = url.origin + url.pathname.replace(/\/+$/, "");
+      } else {
+        apiBase = "";
+      }
+      current = null;
+      document.getElementById("status").classList.remove("error");
+      document.getElementById("status").textContent = "Connecting...";
+      await refresh();
+    }
+
+    async function saveSettings() {
+      const hum = Number(document.getElementById("hum").value);
+      const temp = Number(document.getElementById("temp").value);
+      if (!Number.isFinite(hum) || hum < 0 || hum > 100 || !Number.isFinite(temp) || temp < 0 || temp > 50) {
+        alert("Enter humidity 0-100 and temperature 0-50.");
+        return;
+      }
+      try {
+        await sendConfig(selected, hum, temp);
+        const target = sensor();
+        target.humThreshold = hum;
+        target.tempThreshold = temp;
+        current.activeSensor = selected;
+        render();
+        alert("Setpoints saved.");
+      } catch (error) {
+        await refresh();
+        alert("Could not save setpoints: " + error.message);
+      }
+    }
+
+    setInterval(refresh, 1000);
+    refresh();
+  </script>
+</body>
+</html>
