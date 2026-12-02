@@ -1,0 +1,4 @@
+"-specs=C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build/bootloader/specs/picolibc.specs"
+-D__PICOLIBC_ERRNO_FUNCTION=__errno
+-march=rv32imc_zicsr_zifencei
+-mtune=esp-base

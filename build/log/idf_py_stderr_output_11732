@@ -1,0 +1,12 @@
+Command: C:\Espressif\tools\python\v6.1.1\venv\Scripts\python.exe C:\esp\v6.1.1\esp-idf\tools/idf_monitor.py -p COM15 -b 115200 --toolchain-prefix riscv32-esp-elf- --target esp32c3 --revision 3 --decode-panic backtrace C:\Users\ASUS\OneDrive\Desktop\humidifier_v3\build\humidifier_controller.elf C:\Users\ASUS\OneDrive\Desktop\humidifier_v3\build\bootloader\bootloader.elf -m 'C:\Espressif\tools\python\v6.1.1\venv\Scripts\python.exe' 'C:\esp\v6.1.1\esp-idf\tools\idf.py' '-p' 'COM15' --force-color
+--- WARNING: GDB cannot open serial ports accessed as COMx
+--- NOTE: Using \\.\COM15 instead...
+--- esp-idf-monitor 1.11.0 on \\.\COM15 115200
+--- Quit: Ctrl+] | Menu: Ctrl+T | Help: Ctrl+T followed by Ctrl+H
+--- 0x40385e6c: rv_utils_wait_for_intr at C:/esp/v6.1.1/esp-idf/components/riscv/include/riscv/rv_utils.h:84(inlined by) esp_cpu_wait_for_intr at C:/esp/v6.1.1/esp-idf/components/esp_hw_support/cpu.c:62
+--- 0x403cbf10: esp_bootloader_get_description at C:/esp/v6.1.1/esp-idf/components/esp_bootloader_format/esp_bootloader_desc.c:40
+--- 0x403ce710: is_xmc_chip_strict at C:/esp/v6.1.1/esp-idf/components/bootloader_support/bootloader_flash/src/bootloader_flash.c:911
+--- 0x403cbf1a: call_start_cpu0 at C:/esp/v6.1.1/esp-idf/components/bootloader/subproject/main/bootloader_start.c:27
+--- ERROR: ClearCommError failed (PermissionError(13, 'The device does not recognize the command.', None, 22))
+--- Waiting for the device to reconnect.............
+

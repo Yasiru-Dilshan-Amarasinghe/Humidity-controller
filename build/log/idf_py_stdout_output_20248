@@ -1,0 +1,52 @@
+Command: ninja flash
+[1/5] C:\WINDOWS\system32\cmd.exe /C "cd /D C:\Users\ASUS\OneDrive\Desktop\humidifier_v3\build && C:\Espressif\tools\python\v6.1.1\venv\Scripts\python.exe C:/esp/v6.1.1/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build/partition_table/partition-table.bin C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build/humidifier_controller.bin"
+humidifier_controller.bin binary size 0xe9e60 bytes. Smallest app partition is 0x100000 bytes. 0x161a0 bytes (9%) free.
+[2/5] Performing build step for 'bootloader'
+[1/1] C:\WINDOWS\system32\cmd.exe /C "cd /D C:\Users\ASUS\OneDrive\Desktop\humidifier_v3\build\bootloader && C:\Espressif\tools\python\v6.1.1\venv\Scripts\python.exe C:/esp/v6.1.1/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x0 C:/Users/ASUS/OneDrive/Desktop/humidifier_v3/build/bootloader/bootloader.bin"
+Bootloader binary size 0x5090 bytes. 0x2f70 bytes (37%) free.
+[3/5] No install step for 'bootloader'
+[4/5] Completed 'bootloader'
+[4/5] Running utility command for flash
+esptool --chip esp32c3 -p COM15 -b 460800 --before=default-reset --after=hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 2MB 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0x10000 humidifier_controller.bin --skip-flashed
+esptool v5.6.0
+Serial port COM15:
+Connecting....
+Connected to ESP32-C3 on COM15:
+Chip type:          ESP32-C3 (QFN32) (revision v0.4)
+Features:           Wi-Fi, BT 5 (LE), Single Core, 160MHz, Embedded Flash 4MB (XMC)
+Crystal frequency:  40MHz
+USB mode:           USB-Serial/JTAG
+MAC:                e8:f6:0a:4d:f0:d0
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+Changing baud rate to 460800...
+Changed.
+
+Configuring flash size...
+
+Writing 'bootloader/bootloader.bin' at 0x00000000...
+SHA digest in image updated.
+Comparing flash contents against new data...
+Flash will be erased from 0x00000000 to 0x00005fff...
+Compressed 20624 bytes to 13235...
+Writing at 0x00005090 ------------------------------ 100.0% 12.92kB/12.92kB [0s] 
+Wrote 20624 bytes (13235 compressed) at 0x00000000 in 0.2 seconds (842.6 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing 'partition_table/partition-table.bin' at 0x00008000...
+Comparing flash contents against new data...
+'partition_table/partition-table.bin' at 0x00008000 already in flash, skipping write.
+
+Writing 'humidifier_controller.bin' at 0x00010000...
+Comparing flash contents against new data...
+Flash will be erased from 0x00010000 to 0x000f9fff...
+Compressed 958048 bytes to 564997...
+Writing at 0x0001c721  -----------------------------   2.9% 16.00kB/551.75kB [0s] Writing at 0x00026887 - ----------------------------   5.8% 32.00kB/551.75kB [0s] Writing at 0x0002d7cf -- ---------------------------   8.7% 48.00kB/551.75kB [0s] Writing at 0x0003731d --- --------------------------  11.6% 64.00kB/551.75kB [0s] Writing at 0x0003d839 ---- -------------------------  14.5% 80.00kB/551.75kB [0s] Writing at 0x00044462 ----- ------------------------  17.4% 96.00kB/551.75kB [1s] Writing at 0x0004ba7c ------ -----------------------  20.3% 112.00kB/551.75kB [1s] Writing at 0x00052a69 ------ -----------------------  23.2% 128.00kB/551.75kB [1s] Writing at 0x00059fee ------- ----------------------  26.1% 144.00kB/551.75kB [1s] Writing at 0x00060e87 -------- ---------------------  29.0% 160.00kB/551.75kB [1s] Writing at 0x00066efe --------- --------------------  31.9% 176.00kB/551.75kB [1s] Writing at 0x0006cd06 ---------- -------------------  34.8% 192.00kB/551.75kB [1s] Writing at 0x00072989 ----------- ------------------  37.7% 208.00kB/551.75kB [2s] Writing at 0x00078543 ------------ -----------------  40.6% 224.00kB/551.75kB [2s] Writing at 0x0007e060 ------------- ----------------  43.5% 240.00kB/551.75kB [2s] Writing at 0x00084184 ------------- ----------------  46.4% 256.00kB/551.75kB [2s] Writing at 0x00089d8f -------------- ---------------  49.3% 272.00kB/551.75kB [2s] Writing at 0x0009006f --------------- --------------  52.2% 288.00kB/551.75kB [2s] Writing at 0x00096697 ---------------- -------------  55.1% 304.00kB/551.75kB [2s] Writing at 0x0009c7da ----------------- ------------  58.0% 320.00kB/551.75kB [2s] Writing at 0x000a28f6 ------------------ -----------  60.9% 336.00kB/551.75kB [2s] Writing at 0x000a8906 ------------------- ----------  63.8% 352.00kB/551.75kB [2s] Writing at 0x000aefc3 -------------------- ---------  66.7% 368.00kB/551.75kB [2s] Writing at 0x000b594b -------------------- ---------  69.6% 384.00kB/551.75kB [2s] Writing at 0x000bcad6 --------------------- --------  72.5% 400.00kB/551.75kB [2s] Writing at 0x000c37e1 ---------------------- -------  75.4% 416.00kB/551.75kB [2s] Writing at 0x000ca134 ----------------------- ------  78.3% 432.00kB/551.75kB [2s] Writing at 0x000d0549 ------------------------ -----  81.2% 448.00kB/551.75kB [3s] Writing at 0x000d68a9 ------------------------- ----  84.1% 464.00kB/551.75kB [3s] Writing at 0x000dcebe -------------------------- ---  87.0% 480.00kB/551.75kB [3s] Writing at 0x000e3a08 -------------------------- ---  89.9% 496.00kB/551.75kB [3s] Writing at 0x000e95e5 --------------------------- --  92.8% 512.00kB/551.75kB [3s] Writing at 0x000f0903 ---------------------------- -  95.7% 528.00kB/551.75kB [3s] Writing at 0x000f69af -----------------------------   98.6% 544.00kB/551.75kB [3s] Writing at 0x000f9e60 ------------------------------ 100.0% 551.75kB/551.75kB [3s] 
+Wrote 958048 bytes (564997 compressed) at 0x00010000 in 3.5 seconds (2202.6 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Hard resetting via RTS pin...
